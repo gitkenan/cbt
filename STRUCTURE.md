@@ -45,7 +45,7 @@ cbt/
 ├── workloads/                      # workload iteration (iodepth/bs/threads sweeps)
 │   ├── workload.py                 # Workload base class + sweep logic
 │   ├── workloads.py                # Workloads collection / run orchestration
-│   └── workload_types.py           # type aliases for workload config dicts
+│   └── workload_types.py           # type aliases for workload config dicts; CommandGroup
 │
 ├── cluster/
 │   ├── cluster.py                  # abstract Cluster base class

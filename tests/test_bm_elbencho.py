@@ -7,11 +7,13 @@ CLI command building, run loop fan-out, and pdsh-free lifecycle.
 import shutil
 import tempfile
 import unittest
+from collections.abc import Callable
 from typing import Any, Optional
 from unittest.mock import MagicMock, patch
 
 import benchmarkfactory
 import common
+import progress
 import settings
 from benchmark.elbencho import Elbencho
 from cluster.ceph import Ceph
@@ -347,7 +349,9 @@ class TestRunLoop(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def _run(self, workloads: dict[str, Any]) -> tuple[MagicMock, MagicMock]:
+    def _run(
+        self, workloads: dict[str, Any], on_cell_run: Optional[Callable[..., None]] = None
+    ) -> tuple[MagicMock, MagicMock]:
         """
         Run the workloads through Elbencho.run().
 
@@ -361,7 +365,7 @@ class TestRunLoop(unittest.TestCase):
         assert isinstance(benchmark, Elbencho)
 
         with (
-            patch.object(AsyncSSHExecutor, "run_commands", return_value=[]) as run_commands,
+            patch.object(AsyncSSHExecutor, "run_commands", return_value=[], side_effect=on_cell_run) as run_commands,
             patch.object(AsyncSSHExecutor, "make_remote_dir") as make_remote_dir,
             patch.object(AsyncSSHExecutor, "sync_files_in_workloads_layout"),
             patch.object(Elbencho, "dropcaches"),
@@ -371,6 +375,29 @@ class TestRunLoop(unittest.TestCase):
             benchmark.run()
 
         return run_commands, make_remote_dir
+
+    def test_overall_bar_advances_after_each_cell(self) -> None:
+        """Each run cell credits the overall progress bar with its duration as soon as it finishes."""
+        events: list[str] = []
+        workloads = {"w": {"s3_bucket": "bkt", "mode": "write", "threads": [1, 4], "duration": 30}}
+
+        with (
+            patch.object(
+                progress.OverallBar,
+                "advance",
+                autospec=True,
+                side_effect=lambda _bar, seconds: events.append(f"advance {seconds}"),
+            ),
+            progress.overall_bar(60),
+        ):
+            run_commands, _ = self._run(workloads, on_cell_run=lambda *_args, **_kwargs: events.append("run"))
+
+        self.assertEqual(2, run_commands.call_count)
+        self.assertEqual(
+            ["run", "advance 30", "run", "advance 30"],
+            events,
+            "the overall bar must move between cells, not only when the whole run ends",
+        )
 
     def test_call_count_matches_run_matrix(self) -> None:
         """2 blocksizes x 2 threads x 2 iodepths = 8 run cells."""

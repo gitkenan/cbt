@@ -160,7 +160,7 @@ def main(argv):
                     has_workloads = getattr(b, "_workloads", None) and b._workloads.exist()  # type: ignore[union-attr]
                     if has_workloads:
                         # Workload benchmarks drive their own per-param-set phase bars
-                        # inside Workloads.run().  Wrapping with an outer phase bar here
+                        # (Workloads.run() for fio, Elbencho's own run loop).  Wrapping with an outer phase bar here
                         # would put two bars at position=1 simultaneously, causing them
                         # to swap/flicker.  The inner bars also advance the overall bar
                         # directly via progress.get_overall_bar(), so no outer bar is needed.

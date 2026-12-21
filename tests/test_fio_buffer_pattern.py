@@ -132,8 +132,8 @@ class TestWorkloadsBufferPatternFromConfig(unittest.TestCase):
 
     def _commands(self, configuration: dict[str, Any]) -> list[str]:
         commands: list[str] = []
-        for _, command_list in self._workloads(configuration).command_groups():
-            commands.extend(command_list)
+        for group in self._workloads(configuration).command_groups():
+            commands.extend(group.commands)
         return commands
 
     def _configuration(self, buffer_pattern: Optional[str]) -> dict[str, Any]:
@@ -167,9 +167,9 @@ class TestWorkloadsBufferPatternFromConfig(unittest.TestCase):
         """buffer_pattern: '' on one workload turns it off there while the others keep it"""
         configuration = self._configuration(PATTERN_FILE)
         configuration["workloads"]["precondition"]["buffer_pattern"] = ""
-        for output_directory, command_list in self._workloads(configuration).command_groups():
-            for command in command_list:
-                if "/precondition/" in output_directory:
+        for group in self._workloads(configuration).command_groups():
+            for command in group.commands:
+                if "/precondition/" in group.output_directory:
                     self.assertNotIn("buffer_pattern", command)
                 else:
                     self.assertIn(fio_argument(PATTERN_FILE), fio_arguments(command))

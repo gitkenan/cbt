@@ -19,6 +19,7 @@ from settings import getnodes  # pyright: ignore[reportUnknownVariableType]
 from workloads.workload import Workload
 from workloads.workload_types import (
     BenchmarkConfigurationType,
+    CommandGroup,
     WorkloadType,
     WorkloadYamlType,
     YamlOptionValue,
@@ -126,7 +127,7 @@ class Workloads:
                     total_param_sets,
                     output_directory,
                 )
-                phase_desc = f"Workload '{workload_name}' {param_index}/{total_param_sets}"
+                phase_desc = _phase_description(workload_name, param_index, total_param_sets)
                 # Use the workload's own resolved time+ramp so the bar matches
                 # the --runtime/--ramp_time values actually passed to the exerciser.
                 phase_secs: Optional[int] = workload.phase_duration_secs()
@@ -157,8 +158,8 @@ class Workloads:
 
         log.info("== Workloads completed ==")
 
-    def command_groups(self) -> Generator[tuple[str, list[str]], None, None]:
-        """Yield (output_directory, [command, ...]) for every run cell without executing.
+    def command_groups(self) -> Generator[CommandGroup, None, None]:
+        """Yield a CommandGroup for every run cell without executing.
 
         This factors the (pdsh-free) command-generation bookkeeping out of
         run() so a caller can choose how to fan the commands out — e.g. via a
@@ -181,7 +182,14 @@ class Workloads:
         for workload in self._workloads:
             workload.set_benchmark_type(self._benchmark_type)
             workload.set_executable(self._executable)
-            yield from workload.get_commands_list()
+            param_sets = list(workload.get_commands_list())
+            for param_index, (output_directory, commands) in enumerate(param_sets, start=1):
+                yield CommandGroup(
+                    output_directory,
+                    commands,
+                    _phase_description(workload.get_name(), param_index, len(param_sets)),
+                    workload.phase_duration_secs(),
+                )
 
     def get_output_directories(self) -> Generator[str, None, None]:
         """Yield every distinct output directory used by any command of any workload.
@@ -308,3 +316,7 @@ class Workloads:
         )
 
         return self._normalise_options(globals_from_yaml)
+
+
+def _phase_description(workload_name: str, param_index: int, total_param_sets: int) -> str:
+    return f"Workload '{workload_name}' {param_index}/{total_param_sets}"

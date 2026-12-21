@@ -10,6 +10,7 @@ from typing import Any, Optional
 from unittest.mock import MagicMock, patch
 
 from workloads.workload import Workload
+from workloads.workload_types import CommandGroup
 from workloads.workloads import Workloads
 
 
@@ -394,7 +395,7 @@ class TestNullOptionsAreDropped(unittest.TestCase):
     """
 
     @staticmethod
-    def _elbencho_commands(config: dict[str, Any]) -> list[tuple[str, list[str]]]:
+    def _elbencho_commands(config: dict[str, Any]) -> list[CommandGroup]:
         workloads = Workloads(config, "/tmp/run/")
         workloads.set_benchmark_type("elbencho")
         workloads.set_executable("/usr/local/bin/elbencho")
@@ -438,7 +439,7 @@ class TestNullOptionsAreDropped(unittest.TestCase):
         )
 
         self.assertEqual(1, len(groups), "expected a single run cell")
-        output_directory, commands = groups[0]
+        output_directory, commands = groups[0].output_directory, groups[0].commands
         self.assertNotIn("total_iodepth", output_directory, "a null total_iodepth must not add a path segment")
         self.assertIn("iodepth-000008", output_directory)
         self.assertEqual(1, len(commands), "a null total_iodepth must not fan out into buckets")
@@ -468,7 +469,7 @@ class TestNullOptionsAreDroppedForFio(unittest.TestCase):
         workloads.set_benchmark_type("rbdfio")
         workloads.set_executable("/usr/bin/fio")
         groups = list(workloads.command_groups())
-        return groups[0][1][0]
+        return groups[0].commands[0]
 
     def test_null_valued_keys_fall_back_to_their_defaults(self) -> None:
         command = self._rbdfio_command(
@@ -504,3 +505,29 @@ if __name__ == "__main__":
     unittest.main()
 
 # Made with Bob
+
+
+class TestCommandGroupPhases(unittest.TestCase):
+    """command_groups() labels and times each run cell the way Workloads.run() does for fio."""
+
+    def test_each_group_carries_its_phase_description_and_duration(self) -> None:
+        """Groups are numbered within their own workload and timed by its duration."""
+        workloads = Workloads(
+            {
+                "workloads": {
+                    "write": {"mode": "write", "s3_bucket": "bkt", "threads": [1, 4], "duration": 30},
+                    "read": {"mode": "read", "s3_bucket": "bkt", "threads": 1, "duration": 60},
+                }
+            },
+            "/tmp/run/",
+        )
+        workloads.set_benchmark_type("elbencho")
+        workloads.set_executable("/usr/local/bin/elbencho")
+
+        phases = [(group.phase_description, group.phase_duration_secs) for group in workloads.command_groups()]
+
+        self.assertEqual(
+            [("Workload 'write' 1/2", 30), ("Workload 'write' 2/2", 30), ("Workload 'read' 1/1", 60)],
+            phases,
+            "each run cell must be labelled per workload and timed by that workload's duration",
+        )

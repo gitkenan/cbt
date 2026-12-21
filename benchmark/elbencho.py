@@ -9,6 +9,7 @@ from typing import Any
 
 import yaml
 
+import progress
 import settings
 from command.command import require_int
 from command.elbencho_command import ElbenchoCommand
@@ -218,23 +219,29 @@ class Elbencho(Benchmark):
         for directory in self._workloads.get_output_directories():
             self._remote.make_remote_dir(clients, directory)
 
-        for output_directory, commands in self._workloads.command_groups():
-            live_commands = [cmd for cmd in commands if cmd]
+        for group in self._workloads.command_groups():
+            live_commands = [cmd for cmd in group.commands if cmd]
             if not live_commands:
                 continue
 
-            logger.info("Elbencho: running %d command(s) → %s", len(live_commands), output_directory)
+            logger.info("Elbencho: running %d command(s) → %s", len(live_commands), group.output_directory)
             for cmd in live_commands:
                 logger.debug("Elbencho cmd: %s", cmd)
 
-            # Per-bucket commands must run at once to produce the aggregate load
-            # total_iodepth describes, so launch the whole cell concurrently.
-            MonitoringFactory.start(output_directory)
-            try:
-                self._remote.run_commands(clients, live_commands, continue_if_error=False)
-            finally:
-                # run_commands raises if any bucket's process fails; the
-                # collectors must still be stopped.
-                MonitoringFactory.stop()
+            with progress.phase_bar(
+                group.phase_description, group.phase_duration_secs, overall=progress.get_overall_bar()
+            ):
+                self._run_cell(clients, group.output_directory, live_commands)
 
         logger.info("Elbencho: all workloads complete.")
+
+    def _run_cell(self, clients: str, output_directory: str, commands: list[str]) -> None:
+        # Per-bucket commands must run at once to produce the aggregate load
+        # total_iodepth describes, so launch the whole cell concurrently.
+        MonitoringFactory.start(output_directory)
+        try:
+            self._remote.run_commands(clients, commands, continue_if_error=False)
+        finally:
+            # run_commands raises if any bucket's process fails; the
+            # collectors must still be stopped.
+            MonitoringFactory.stop()
